@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>彩瑶的工作台</title>
+  <meta name="description" content="彩瑶私教会员档案管理工作台"/>
+  <link rel="manifest" href="manifest.json"/>
+  <meta name="theme-color" content="#b9479b"/>
+  <link href="https://cdn.tailwindcss.com" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    .sign-canvas{border:1px solid #aaa;border-radius:8px;background:#fff;cursor:crosshair;}
+    .tab-active{@apply bg-purple-600 text-white;}
+  </style>
+</head>
+<body class="bg-purple-50 min-h-screen">
+<div class="max-w-6xl mx-auto p-4">
+  <header class="bg-purple-700 text-white p-4 rounded-xl mb-6 shadow-lg">
+    <h1 class="text-2xl font-bold">彩瑶的工作台</h1>
+    <p class="text-sm opacity-80">瑜伽私教会员档案管理</p>
+  </header>
+
+  <!-- 配置区 -->
+  <div class="bg-white p-4 rounded-xl mb-6 shadow">
+    <h2 class="font-semibold mb-2">Supabase 设置</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+      <input id="sbUrl" placeholder="SUPABASE_URL" class="border p-2 rounded"/>
+      <input id="sbKey" placeholder="SUPABASE_ANON_KEY" class="border p-2 rounded"/>
+    </div>
+    <button onclick="initSupabase()" class="mt-2 bg-purple-600 text-white px-3 py-2 rounded">连接数据库</button>
+  </div>
+
+  <!-- 导航标签 -->
+  <div class="flex flex-wrap gap-2 mb-6">
+    <button class="tab-btn tab-active px-3 py-2 rounded bg-gray-200" data-tab="list">会员列表</button>
+    <button class="tab-btn px-3 py-2 rounded bg-gray-200" data-tab="newMember">新增会员</button>
+  </div>
+
+  <!-- 会员列表 -->
+  <div id="tab-list" class="tab-content">
+    <div class="bg-white p-4 rounded-xl shadow">
+      <div class="flex justify-between items-center mb-3">
+        <h2 class="text-lg font-semibold">会员档案列表</h2>
+        <input id="searchName" placeholder="搜索会员名字" class="border p-2 rounded w-48" oninput="renderMemberList()"/>
+      </div>
+      <div id="memberList" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- 新增会员 -->
+  <div id="tab-newMember" class="tab-content hidden">
+    <div class="bg-white p-4 rounded-xl shadow">
+      <h2 class="text-lg font-semibold mb-4">新增会员基础信息</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <input id="mName" placeholder="姓名" class="border p-2 rounded"/>
+        <input id="mAge" placeholder="年龄" type="number" class="border p-2 rounded"/>
+        <input id="mGender" placeholder="性别" class="border p-2 rounded"/>
+        <input id="mPhone" placeholder="手机" class="border p-2 rounded"/>
+        <input id="mOccu" placeholder="职业" class="border p-2 rounded"/>
+        <input id="mCourseType" placeholder="课程种类" class="border p-2 rounded"/>
+        <input id="mCourseCount" placeholder="课程数量" type="number" class="border p-2 rounded"/>
+        <input id="mStart" placeholder="起始日期 yyyy-mm-dd" class="border p-2 rounded"/>
+        <input id="mExpire" placeholder="终止日期 yyyy-mm-dd" class="border p-2 rounded"/>
+        <textarea id="mGoal" placeholder="训练目标" class="border p-2 rounded md:col-span-2"></textarea>
+        <textarea id="mBodyCond" placeholder="身体状况" class="border p-2 rounded md:col-span-2"></textarea>
+        <textarea id="mAttention" placeholder="注意事项" class="border p-2 rounded md:col-span-2"></textarea>
+        <textarea id="mRemark" placeholder="备注" class="border p-2 rounded md:col-span-2"></textarea>
+        <input id="mNextLesson" placeholder="下次上课时间" type="datetime-local" class="border p-2 rounded md:col-span-2"/>
+      </div>
+      <button onclick="addMember()" class="mt-4 bg-purple-600 text-white px-4 py-2 rounded">保存会员</button>
+    </div>
+  </div>
+
+  <!-- 会员详情弹窗 -->
+  <div id="detailModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 overflow-auto">
+    <div class="bg-white m-4 p-6 rounded-xl max-w-5xl mx-auto">
+      <div class="flex justify-between items-center mb-4">
+        <h2 id="detailTitle" class="text-xl font-bold"></h2>
+        <button onclick="closeModal()" class="text-2xl">×</button>
+      </div>
+      <input type="hidden" id="currentMemberId"/>
+      <div class="flex flex-wrap gap-1 mb-4">
+        <button class="detail-tab px-2 py-1 rounded bg-gray-200 active" data-dt="base">基础信息</button>
+        <button class="detail-tab px-2 py-1 rounded bg-gray-200" data-dt="body">三次体测</button>
+        <button class="detail-tab px-2 py-1 rounded bg-gray-200" data-dt="health">健康问卷</button>
+        <button class="detail-tab px-2 py-1 rounded bg-gray-200" data-dt="postSide">侧面体态</button>
+        <button class="detail-tab px-2 py-1 rounded bg-gray-200" data-dt="postBack">背面体态</button>
+        <button class="detail-tab px-2 py-1 rounded bg-gray-200" data-dt="train">课堂训练记录</button>
+        <button class="detail-tab px-2 py-1 rounded bg-gray-200" data-dt="notes">课后笔记</button>
+      </div>
+
+      <!-- 基础信息 -->
+      <div class="detail-content" id="dt-base">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <input id="dName" placeholder="姓名" class="border p-2 rounded"/>
+          <input id="dAge" placeholder="年龄" type="number" class="border p-2 rounded"/>
+          <input id="dGender" placeholder="性别" class="border p-2 rounded"/>
+          <input id="dPhone" placeholder="手机" class="border p-2 rounded"/>
+          <input id="dOccu" placeholder="职业" class="border p-2 rounded"/>
+          <input id="dCourseType" placeholder="课程种类" class="border p-2 rounded"/>
+          <input id="dCourseCount" placeholder="课程数量" type="number" class="border p-2 rounded"/>
+          <input id="dStart" placeholder="起始日期" class="border p-2 rounded"/>
+          <input id="dExpire" placeholder="终止日期" class="border p-2 rounded"/>
+          <textarea id="dGoal" placeholder="训练目标" class="border p-2 rounded md:col-span-2"></textarea>
+          <textarea id="dBodyCond" placeholder="身体状况" class="border p-2 rounded md:col-span-2"></textarea>
+          <textarea id="dAttention" placeholder="注意事项" class="border p-2 rounded md:col-span-2"></textarea>
+          <textarea id="dRemark" placeholder="备注" class="border p-2 rounded md:col-span-2"></textarea>
+          <input id="dNextLesson" type="datetime-local" class="border p-2 rounded md:col-span-2"/>
+        </div>
+        <button onclick="saveMemberDetail()" class="mt-3 bg-purple-600 text-white px-3 py-2 rounded">更新基础信息</button>
+      </div>
+
+      <!-- 三次体测 -->
+      <div class="detail-content hidden" id="dt-body">
+        <h3 class="font-semibold mb-2">三次前期评估</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full border-collapse text-sm">
+            <thead>
+              <tr class="bg-purple-100">
+                <th class="border p-1">项目</th>
+                <th class="border p-1">第一次</th>
+                <th class="border p-1">第二次</th>
+                <th class="border p-1">第三次</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="border p-1">身高</td><td><input class="b1 border w-full p-1" data-f="height" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="height" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="height" data-r="3"/></td></tr>
+              <tr><td class="border p-1">体重</td><td><input class="b1 border w-full p-1" data-f="weight" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="weight" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="weight" data-r="3"/></td></tr>
+              <tr><td class="border p-1">骨骼肌</td><td><input class="b1 border w-full p-1" data-f="skeletal_muscle" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="skeletal_muscle" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="skeletal_muscle" data-r="3"/></td></tr>
+              <tr><td class="border p-1">体脂肪</td><td><input class="b1 border w-full p-1" data-f="body_fat" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="body_fat" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="body_fat" data-r="3"/></td></tr>
+              <tr><td class="border p-1">体脂百分比</td><td><input class="b1 border w-full p-1" data-f="fat_percent" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="fat_percent" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="fat_percent" data-r="3"/></td></tr>
+              <tr><td class="border p-1">腰臀比 WHR</td><td><input class="b1 border w-full p-1" data-f="whr" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="whr" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="whr" data-r="3"/></td></tr>
+              <tr><td class="border p-1">基础代谢</td><td><input class="b1 border w-full p-1" data-f="bmr" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="bmr" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="bmr" data-r="3"/></td></tr>
+              <tr><td class="border p-1">右上臂</td><td><input class="b1 border w-full p-1" data-f="arm_right" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="arm_right" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="arm_right" data-r="3"/></td></tr>
+              <tr><td class="border p-1">左上臂</td><td><input class="b1 border w-full p-1" data-f="arm_left" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="arm_left" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="arm_left" data-r="3"/></td></tr>
+              <tr><td class="border p-1">胸围</td><td><input class="b1 border w-full p-1" data-f="chest" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="chest" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="chest" data-r="3"/></td></tr>
+              <tr><td class="border p-1">腰围</td><td><input class="b1 border w-full p-1" data-f="waist" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="waist" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="waist" data-r="3"/></td></tr>
+              <tr><td class="border p-1">臀围</td><td><input class="b1 border w-full p-1" data-f="hip" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="hip" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="hip" data-r="3"/></td></tr>
+              <tr><td class="border p-1">右大腿</td><td><input class="b1 border w-full p-1" data-f="thigh_r" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="thigh_r" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="thigh_r" data-r="3"/></td></tr>
+              <tr><td class="border p-1">左大腿</td><td><input class="b1 border w-full p-1" data-f="thigh_l" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="thigh_l" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="thigh_l" data-r="3"/></td></tr>
+              <tr><td class="border p-1">右小腿</td><td><input class="b1 border w-full p-1" data-f="calf_r" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="calf_r" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="calf_r" data-r="3"/></td></tr>
+              <tr><td class="border p-1">左小腿</td><td><input class="b1 border w-full p-1" data-f="calf_l" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="calf_l" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="calf_l" data-r="3"/></td></tr>
+              <tr><td class="border p-1">柔韧度</td><td><input class="b1 border w-full p-1" data-f="flexibility" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="flexibility" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="flexibility" data-r="3"/></td></tr>
+              <tr><td class="border p-1">1min俯卧撑</td><td><input class="b1 border w-full p-1" data-f="pushup_1min" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="pushup_1min" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="pushup_1min" data-r="3"/></td></tr>
+              <tr><td class="border p-1">1min卷腹</td><td><input class="b1 border w-full p-1" data-f="crunch_1min" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="crunch_1min" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="crunch_1min" data-r="3"/></td></tr>
+              <tr><td class="border p-1">1min平板支撑</td><td><input class="b1 border w-full p-1" data-f="plank_1min" data-r="1"/></td><td><input class="b1 border w-full p-1" data-f="plank_1min" data-r="2"/></td><td><input class="b1 border w-full p-1" data-f="plank_1min" data-r="3"/></td></tr>
+              <tr><td class="border p-1">运动计划</td><td><textarea class="b1 border w-full p-1" data-f="plan" data-r="1"></textarea></td><td><textarea class="b1 border w-full p-1" data-f="plan" data-r="2"></textarea></td><td><textarea class="b1 border w-full p-1" data-f="plan" data-r="3"></textarea></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <button onclick="saveBodyAssess()" class="mt-3 bg-purple-600 text-white px-3 py-2 rounded">保存体测数据</button>
+      </div>
+
+      <!-- 健康问卷 -->
+      <div class="detail-content hidden" id="dt-health">
+        <h3 class="font-semibold mb-2">健康问卷</h3>
+        <div class="mb-2">
+          <label class="text-sm">疾病勾选（逗号分隔）</label>
+          <input id="hqDisease" class="border w-full p-2 rounded" placeholder="高血压,关节炎..."/>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <input id="hqInjury" placeholder="关节韧带肌肉损伤部位" class="border p-2 rounded"/>
+          <input id="hqFracture" placeholder="骨折部位" class="border p-2 rounded"/>
+          <input id="hqFamilyHeart" placeholder="家族心脏病史" class="border p-2 rounded"/>
+          <input id="hqFamilyKidney" placeholder="肾/中风/白血病" class="border p-2 rounded"/>
+          <input id="hqMed" placeholder="用药信息" class="border p-2 rounded"/>
+          <input id="hqWeightChange" placeholder="体重变化" class="border p-2 rounded"/>
+          <input id="hqAllergy" placeholder="过敏史" class="border p-2 rounded"/>
+          <input id="hqSmoke" placeholder="吸烟情况" class="border p-2 rounded"/>
+          <input id="hqDrink" placeholder="饮酒情况" class="border p-2 rounded"/>
+          <input id="hqSleep" placeholder="睡眠质量" class="border p-2 rounded"/>
+          <input id="hqStress" placeholder="压力程度" class="border p-2 rounded"/>
+          <input id="hqSelfHealth" placeholder="整体健康自评" class="border p-2 rounded"/>
+          <input id="hqCompete" placeholder="竞技比赛情况" class="border p-2 rounded"/>
+          <input id="hqStayUp" placeholder="是否熬夜" class="border p-2 rounded"/>
+          <input id="hqDietType" placeholder="日常饮食类型" class="border p-2 rounded"/>
+          <input id="hqEatOut" placeholder="经常外食？" class="border p-2 rounded"/>
+          <input id="hqSnack" placeholder="喜爱零食" class="border p-2 rounded"/>
+          <input id="hqWater" placeholder="饮水量" class="border p-2 rounded"/>
+          <input id="hqTrans" placeholder="出行方式" class="border p-2 rounded"/>
+          <input id="hqExNow" placeholder="现有运动" class="border p-2 rounded"/>
+          <input id="hqSpecialDiet" placeholder="特殊饮食计划" class="border p-2 rounded"/>
+          <input id="hqGoal" placeholder="健康目标，逗号分隔" class="border p-2 rounded"/>
+        </div>
+        <div class="mt-2">
+          <p>会员签名：</p>
+          <canvas id="hqMemSign" class="sign-canvas w-full h-24"></canvas>
+          <button onclick="clearCanvas('hqMemSign')" class="text-sm">清除签名</button>
+        </div>
+        <div class="mt-2">
+          <p>教练签名：</p>
+          <canvas id="hqCoachSign" class="sign-canvas w-full h-24"></canvas>
+          <button onclick="clearCanvas('hqCoachSign')" class="text-sm">清除签名</button>
+        </div>
+        <button onclick="saveHealthQ()" class="mt-3 bg-purple-600 text-white px-3 py-2 rounded">保存健康问卷</button>
+      </div>
+
+      <!-- 侧面体态评估 -->
+      <div class="detail-content hidden" id="dt-postSide">
+        <h3 class="font-semibold mb-2">体位评估（侧面）</h3>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <input id="psHead" placeholder="头部：中立/前倾/后仰" class="border p-2 rounded"/>
+          <input id="psNeck" placeholder="颈部：中立/前曲" class="border p-2 rounded"/>
+          <input id="psScap" placeholder="肩胛骨：中立/圆肩" class="border p-2 rounded"/>
+          <input id="psThor" placeholder="胸椎：中立/前曲" class="border p-2 rounded"/>
+          <input id="psLum" placeholder="腰椎：中立/前曲/后曲" class="border p-2 rounded"/>
+          <input id="psPelvis" placeholder="骨盆：中立/前倾/后倾" class="border p-2 rounded"/>
+          <input id="psHip" placeholder="髋关节：中立/屈曲/伸展" class="border p-2 rounded"/>
+          <input id="psKnee" placeholder="膝关节：中立/超伸" class="border p-2 rounded"/>
+          <input id="psAnkle" placeholder="踝关节：中立/足背屈/跖屈" class="border p-2 rounded"/>
+        </div>
+        <textarea id="psSym" placeholder="目前症状" class="border w-full p-2 rounded mt-2"></textarea>
+        <textarea id="psRes" placeholder="评估结果" class="border w-full p-2 rounded mt-2"></textarea>
+        <textarea id="psSol" placeholder="解决方案" class="border w-full p-2 rounded mt-2"></textarea>
+        <div class="mt-2">
+          <p>会员签名</p>
+          <canvas id="psMemSign" class="sign-canvas w-full h-24"></canvas>
+          <button onclick="clearCanvas('psMemSign')">清除</button>
+        </div>
+        <div class="mt-2">
+          <p>教练签名</p>
+          <canvas id="psCoachSign" class="sign-canvas w-full h-24"></canvas>
+          <button onclick="clearCanvas('psCoachSign')">清除</button>
+        </div>
+        <button onclick="savePostSide()" class="mt-3 bg-purple-600 text-white px-3 py-2 rounded">保存侧面体态</button>
+      </div>
+
+      <!-- 背面体态评估 -->
+      <div class="detail-content hidden" id="dt-postBack">
+        <h3 class="font-semibold mb-2">体位评估（背面）</h3>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <input id="pbHead" placeholder="头部：中立/侧倾/扭转" class="border p-2 rounded"/>
+          <input id="pbShoulder" placeholder="肩部：中立/耸肩/溜肩" class="border p-2 rounded"/>
+          <input id="pbScap" placeholder="肩胛骨：中立/肩带前/肩带缩回" class="border p-2 rounded"/>
+          <input id="pbThor" placeholder="胸腰椎：直线/S型/C型" class="border p-2 rounded"/>
+          <input id="pbPelvis" placeholder="骨盆：中立/侧倾/旋转" class="border p-2 rounded"/>
+          <input id="pbHipAd" placeholder="髋内收外展" class="border p-2 rounded"/>
+          <input id="pbHipRot" placeholder="髋内旋外旋" class="border p-2 rounded"/>
+          <input id="pbKnee" placeholder="膝关节：中立/内翻/外翻" class="border p-2 rounded"/>
+          <input id="pbAnkle" placeholder="踝关节：中立/足外翻/扁平足" class="border p-2 rounded"/>
+        </div>
+        <textarea id="pbSym" placeholder="目前症状" class="border w-full p-2 rounded mt-2"></textarea>
+        <textarea id="pbRes" placeholder="评估结果" class="border w-full p-2 rounded mt-2"></textarea>
+        <textarea id="pbSol" placeholder="解决方案" class="border w-full p-2 rounded mt-2"></textarea>
+        <div class="mt-2">
+          <p>会员签名</p>
+          <canvas id="pbMemSign" class="sign-canvas w-full h-24"></canvas>
+          <button onclick="clearCanvas('pbMemSign')">清除</button>
+        </div>
+        <div class="mt-2">
+          <p>教练签名</p>
+          <canvas id="pbCoachSign" class="sign-canvas w-full h-24"></canvas>
+          <button onclick="clearCanvas('pbCoachSign')">清除</button>
+        </div>
+        <button onclick="savePostBack()" class="mt-3 bg-purple-600 text-white px-3 py-2 rounded">保存背面体态</button>
+      </div>
+
+      <!-- 课堂训练记录 -->
+      <div class="detail-content hidden" id="dt-train">
+        <h3 class="font-semibold mb-2">新增课堂训练资料</h3>
+        <input id="trDate" type="datetime-local" class="border w-full p-2 rounded mb-2"/>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <input id="trSleep" placeholder="睡眠情况" class="border p-2 rounded"/>
+          <input id="trDiet" placeholder="饮食情况" class="border p-2 rounded"/>
+          <input id="trPain" placeholder="肌肉疼痛" class="border p-2 rounded"/>
+          <input id="trWarm" placeholder="热身项目" class="border p-2 rounded"/>
+          <input id="trStretch" placeholder="伸展部位" class="border p-2 rounded"/>
+          <input id="trTarget" placeholder="目标肌群" class="border p-2 rounded"/>
+          <input id="trFeeling" placeholder="感受：一般/适中/很累" class="border p-2 rounded"/>
+          <input id="trIntensity" placeholder="强度 25/50/75/100%" class="border p-2 rounded"/>
+        </div>
+        <h4 class="mt-2">重量训练（每组：重量,次数）</h4>
+        <div id="setRows"></div>
+        <button onclick="addSetRow()" class="text-sm">添加训练组</button>
+        <h4 class="mt-2">有氧信息</h4>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <input id="aerDur" placeholder="持续时间" class="border p-2 rounded"/>
+          <input id="aerDist" placeholder="距离" class="border p-2 rounded"/>
+          <input id="aerSpeed" placeholder="速度/阻力" class="border p-2 rounded"/>
+          <input id="aerCal" placeholder="卡路里" class="border p-2 rounded"/>
+        </div>
+        <textarea id="trEval" placeholder="评估" class="border w-full p-2 rounded mt-2"></textarea>
+        <textarea id="trNextGoal" placeholder="下一课目标" class="border w-full p-2 rounded mt-2"></textarea>
+        <div class="mt-2">
+          <p>会员签名</p>
+          <canvas id="trMemSign" class="sign-canvas w-full h-24"></canvas>
+          <button onclick="clearCanvas('trMemSign')">清除</button>
+        </div>
+        <div class="mt-2">
+          <p>教练签名</p>
+          <canvas id="trCoachSign" class="sign-canvas w-full h-24"></canvas>
+          <button onclick="clearCanvas('trCoachSign')">清除</button>
+        </div>
+        <button onclick="saveTrainRec()" class="mt-3 bg-purple-600 text-white px-3 py-2 rounded">保存训练记录</button>
+        <div id="trainList" class="mt-4"></div>
+      </div>
+
+      <!-- 课后笔记 -->
+      <div class="detail-content hidden" id="dt-notes">
+        <h3 class="font-semibold mb-2">课后笔记</h3>
+        <input id="noteTime" type="datetime-local" class="border w-full p-2 rounded mb-2"/>
+        <textarea id="noteFeed" placeholder="会员感受反馈" class="border w-full p-2 rounded"></textarea>
+        <textarea id="notePain" placeholder="疼痛信息" class="border w-full p-2 rounded mt-2"></textarea>
+        <textarea id="noteReview" placeholder="训练复盘" class="border w-full p-2 rounded mt-2"></textarea>
+        <button onclick="saveNote()" class="mt-3 bg-purple-600 text-white px-3 py-2 rounded">保存课后笔记</button>
+        <div id="noteList" class="mt-4"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+let supabase = null;
+const canvasMap = {};
+function initSupabase(){
+  const u = document.getElementById("sbUrl").value.trim();
+  const k = document.getElementById("sbKey").value.trim();
+  if(!u||!k) return alert("请填入 URL 和 ANON KEY");
+  supabase = supabase.createClient(u,k);
+  alert("数据库连接成功！");
+  renderMemberList();
+}
+
+// 标签切换
+document.querySelectorAll(".tab-btn").forEach(b=>{
+  b.onclick = ()=>{
+    document.querySelectorAll(".tab-btn").forEach(x=>x.classList.remove("tab-active"));
+    document.querySelectorAll(".tab-content").forEach(x=>x.classList.add("hidden"));
+    b.classList.add("tab-active");
+    document.getElementById("tab-"+b.dataset.tab).classList.remove("hidden");
+  }
+})
+document.querySelectorAll(".detail-tab").forEach(b=>{
+  b.onclick = ()=>{
+    document.querySelectorAll(".detail-tab").forEach(x=>x.classList.remove("active","bg-purple-600","text-white"));
+    document.querySelectorAll(".detail-content").forEach(x=>x.classList.add("hidden"));
+    b.classList.add("active","bg-purple-600","text-white");
+    document.getElementById("dt-"+b.dataset.dt).classList.remove("hidden");
+  }
+})
+
+// 签名板初始化
+function setupCanvas(id){
+  const c = document.getElementById(id);
+  if(!c) return;
+  const ctx = c.getContext("2d");
+  c.width = c.offsetWidth;
+  c.height = c.offsetHeight;
+  let d = false;
+  c.onmousedown = e=>{d=true;ctx.beginPath();ctx.moveTo(e.offsetX,e.offsetY);}
+  c.onmousemove = e=>{if(d){ctx.lineTo(e.offsetX,e.offsetY);ctx.strokeStyle="#000";ctx.lineWidth=2;ctx.stroke();}}
+  c.onmouseup = ()=>d=false;
+  c.onmouseleave = ()=>d=false;
+  c.ontouchstart = e=>{
+    e.preventDefault();d=true;ctx.beginPath();
+    const t = e.touches[0];
+    const r = c.getBoundingClientRect();
+    ctx.moveTo(t.clientX-r.left,t.clientY-r.top);
+  }
+  c.ontouchmove = e=>{
+    e.preventDefault();
+    if(!d) return;
+    const t = e.touches[0];
+    const r = c.getBoundingClientRect();
+    ctx.lineTo(t.clientX-r.left,t.clientY-r.top);
+    ctx.strokeStyle="#000";ctx.lineWidth=2;ctx.stroke();
+  }
+  c.ontouchend = ()=>d=false;
+  canvasMap[id] = ctx;
+}
+function clearCanvas(id){
+  const c = document.getElementById(id);
+  const ctx = canvasMap[id];
+  if(!ctx) return;
+  ctx.clearRect(0,0,c.width,c.height);
+}
+function getSignData(id){
+  const c = document.getElementById(id);
+  return c.toDataURL("image/png");
+}
+
+// 会员列表
+async function renderMemberList(){
+  if(!supabase) return;
+  const q = document.getElementById("searchName").value;
+  const {data,err}=await supabase.from("members").select("*").ilike("name","%"+q+"%");
+  if(err) return console.log(err);
+  const el = document.getElementById("memberList");
+  el.innerHTML = "";
+  data.forEach(m=>{
+    const div = document.createElement("div");
+    div.className = "p-3 border rounded-lg hover:bg-purple-50 cursor-pointer";
+    div.onclick = ()=>openMemberDetail(m.id);
+    div.innerHTML = `<div class="font-semibold">${m.name||"未命名"}</div><div class="text-sm text-gray-600">课时：${m.course_count||0}｜下次课：${m.next_lesson||"未设置"}</div>`;
+    el.appendChild(div);
+  })
+}
+
+// 新增会员
+async function addMember(){
+  const n = document.getElementById("mName").value;
+  const a = Number(document.getElementById("mAge").value);
+  const g = document.getElementById("mGender").value;
+  const p = document.getElementById("mPhone").value;
+  const o = document.getElementById("mOccu").value;
+  const ct = document.getElementById("mCourseType").value;
+  const cc = Number(document.getElementById("mCourseCount").value||0);
+  const s = document.getElementById("mStart").value;
+  const e = document.getElementById("mExpire").value;
+  const tg = document.getElementById("mGoal").value;
+  const bc = document.getElementById("mBodyCond").value;
+  const at = document.getElementById("mAttention").value;
+  const rm = document.getElementById("mRemark").value;
+  const nl = document.getElementById("mNextLesson").value;
+  const {err}=await supabase.from("members").insert([{
+    name:n,age:a,gender:g,phone:p,occupation:o,course_type:ct,course_count:cc,
+    start_date:s||null,expire_date:e||null,training_goal:tg,body_condition:bc,attention:at,remark:rm,next_lesson:nl||null
+  }])
+  if(err) alert(err.message); else alert("新增成功！");
+  renderMemberList();
+}
+
+// 打开会员详情
+async function openMemberDetail(mid){
+  document.getElementById("currentMemberId").value = mid;
+  document.getElementById("detailModal").classList.remove("hidden");
+  const {data,err}=await supabase.from("members").select("*").eq("id",mid).single();
+  if(err) return alert(err.message);
+  document.getElementById("detailTitle").innerText = "档案："+(data.name||"无名会员");
+  document.getElementById("dName").value = data.name||"";
+  document.getElementById("dAge").value = data.age||"";
+  document.getElementById("dGender").value = data.gender||"";
+  document.getElementById("dPhone").value = data.phone||"";
+  document.getElementById("dOccu").value = data.occupation||"";
+  document.getElementById("dCourseType").value = data.course_type||"";
+  document.getElementById("dCourseCount").value = data.course_count||0;
+  document.getElementById("dStart").value = data.start_date||"";
+  document.getElementById("dExpire").value = data.expire_date||"";
+  document.getElementById("dGoal").value = data.training_goal||"";
+  document.getElementById("dBodyCond").value = data.body_condition||"";
+  document.getElementById("dAttention").value = data.attention||"";
+  document.getElementById("dRemark").value = data.remark||"";
+  document.getElementById("dNextLesson").value = data.next_lesson||"";
+  setTimeout(()=>{
+    ["hqMemSign","hqCoachSign","psMemSign","psCoachSign","pbMemSign","pbCoachSign","trMemSign","trCoachSign"].forEach(setupCanvas);
+  },300)
+  loadBodyAssess(mid);
+  loadTrainList(mid);
+  loadNoteList(mid);
+}
+function closeModal(){document.getElementById("detailModal").classList.add("hidden");}
+
+// 更新会员基础
+async function saveMemberDetail(){
+  const mid = document.getElementById("currentMemberId").value;
+  const {err}=await supabase.from("members").update({
+    name:document.getElementById("dName").value,
+    age:Number(document.getElementById("dAge").value),
+    gender:document.getElementById("dGender").value,
+    phone:document.getElementById("dPhone").value,
+    occupation:document.getElementById("dOccu").value,
+    course_type:document.getElementById("dCourseType").value,
+    course_count:Number(document.getElementById("dCourseCount").value||0),
+    start_date:document.getElementById("dStart").value||null,
+    expire_date:document.getElementById("dExpire").value||null,
+    training_goal:document.getElementById("dGoal").value,
+    body_condition:document.getElementById("dBodyCond").value,
+    attention:document.getElementById("dAttention").value,
+    remark:document.getElementById("dRemark").value,
+    next_lesson:document.getElementById("dNextLesson").value||null
+  }).eq("id",mid);
+  if(err) alert(err.message); else alert("已更新！");
+  renderMemberList();
+}
+
+// 体测读取保存
+async function loadBodyAssess(mid){
+  const {data}=await supabase.from("body_assessments").select("*").eq("member_id",mid);
+  data.forEach(row=>{
+    const r = row.round;
+    Object.keys(row).forEach(k=>{
+      const el = document.querySelector(`.b1[data-f="${k}"][data-r="${r}"]`);
+      if(el) el.value = row[k]||"";
+    })
+  })
+}
+async function saveBodyAssess(){
+  const mid = document.getElementById("currentMemberId").value;
+  for(let r of [1,2,3]){
+    const obj = {member_id:mid,round:r};
+    document.querySelectorAll(`.b1[data-r="${r}"]`).forEach(el=>{
+      const k = el.dataset.f;
+      obj[k] = el.value||null;
+    })
+    const ex = await supabase.from("body_assessments").select("id").eq("member_id",mid).eq("round",r);
+    if(ex.data.length>0){
+      await supabase.from("body_assessments").update(obj).eq("id",ex.data[0].id);
+    }else{
+      await supabase.from("body_assessments").insert([obj]);
+    }
+  }
+  alert("体测保存完成");
+}
+
+// 健康问卷保存
+async function saveHealthQ(){
+  const mid = document.getElementById("currentMemberId").value;
+  const dis = document.getElementById("hqDisease").value.split(",").map(x=>x.trim()).filter(x=>x);
+  const {err}=await supabase.from("health_questionnaires").insert([{
+    member_id:mid,
+    disease_list:dis,
+    injury_history:document.getElementById("hqInjury").value,
+    fracture_history:document.getElementById("hqFracture").value,
+    family_heart:document.getElementById("hqFamilyHeart").value,
+    family_kidney_stroke_leukemia:document.getElementById("hqFamilyKidney").value,
+    medication_info:document.getElementById("hqMed").value,
+    weight_change:document.getElementById("hqWeightChange").value,
+    allergy:document.getElementById("hqAllergy").value,
+    smoke:document.getElementById("hqSmoke").value,
+    drink:document.getElementById("hqDrink").value,
+    sleep:document.getElementById("hqSleep").value,
+    stress:document.getElementById("hqStress").value,
+    health_self:document.getElementById("hqSelfHealth").value,
+    competition:document.getElementById("hqCompete").value,
+    stay_up:document.getElementById("hqStayUp").value,
+    diet_type:document.getElementById("hqDietType").value,
+    eat_out:document.getElementById("hqEatOut").value,
+    favorite_snack:document.getElementById("hqSnack").value,
+    water_intake:document.getElementById("hqWater").value,
+    transport:document.getElementById("hqTrans").value,
+    current_exercise:document.getElementById("hqExNow").value,
+    special_diet:document.getElementById("hqSpecialDiet").value,
+    goal_list:document.getElementById("hqGoal").value.split(",").map(x=>x.trim()).filter(x=>x),
+    member_sign:getSignData("hqMemSign"),
+    coach_sign:getSignData("hqCoachSign")
+  }])
+  if(err) alert(err.message); else alert("健康问卷保存成功！");
+}
+
+// 侧面体态
+async function savePostSide(){
+  const mid = document.getElementById("currentMemberId").value;
+  const {err}=await supabase.from("posture_side").insert([{
+    member_id:mid,
+    head_side:document.getElementById("psHead").value,
+    neck_side:document.getElementById("psNeck").value,
+    scapula_side:document.getElementById("psScap").value,
+    thoracic_side:document.getElementById("psThor").value,
+    lumbar_side:document.getElementById("psLum").value,
+    pelvis_side:document.getElementById("psPelvis").value,
+    hip_side:document.getElementById("psHip").value,
+    knee_side:document.getElementById("psKnee").value,
+    ankle_side:document.getElementById("psAnkle").value,
+    symptom:document.getElementById("psSym").value,
+    result:document.getElementById("psRes").value,
+    solution:document.getElementById("psSol").value,
+    member_sign:getSignData("psMemSign"),
+    coach_sign:getSignData("psCoachSign")
+  }])
+  if(err) alert(err.message); else alert("侧面体态保存成功！");
+}
+
+// 背面体态
+async function savePostBack(){
+  const mid = document.getElementById("currentMemberId").value;
+  const {err}=await supabase.from("posture_back").insert([{
+    member_id:mid,
+    head_back:document.getElementById("pbHead").value,
+    shoulder_back:document.getElementById("pbShoulder").value,
+    scapula_back:document.getElementById("pbScap").value,
+    thoracolumbar_back:document.getElementById("pbThor").value,
+    pelvis_back:document.getElementById("pbPelvis").value,
+    hip_adduct:document.getElementById("pbHipAd").value,
+    hip_rot:document.getElementById("pbHipRot").value,
+    knee_back:document.getElementById("pbKnee").value,
+    ankle_back:document.getElementById("pbAnkle").value,
+    symptom:document.getElementById("pbSym").value,
+    result:document.getElementById("pbRes").value,
+    solution:document.getElementById("pbSol").value,
+    member_sign:getSignData("pbMemSign"),
+    coach_sign:getSignData("pbCoachSign")
+  }])
+  if(err) alert(err.message); else alert("背面体态保存成功！");
+}
+
+// 训练组
+function addSetRow(){
+  const wrap = document.getElementById("setRows");
+  const d = document.createElement("div");
+  d.className = "flex gap-1 items-center mt-1";
+  d.innerHTML = `<input placeholder="重量" class="w-16 border p-1"/><input placeholder="次数" class="w-16 border p-1"/><button onclick="this.parentElement.remove()">-</button>`;
+  wrap.appendChild(d);
+}
+function collectSets(){
+  const r = [];
+  document.querySelectorAll("#setRows>div").forEach(d=>{
+    const i = d.querySelectorAll("input");
+    r.push({weight:i[0].value,rep:i[1].value});
+  })
+  return r;
+}
+
+// 保存训练记录 + 课时+1
+async function saveTrainRec(){
+  const mid = document.getElementById("currentMemberId").value;
+  const sets = collectSets();
+  const aer = {duration:document.getElementById("aerDur").value,dist:document.getElementById("aerDist").value,speed:document.getElementById("aerSpeed").value,cals:document.getElementById("aerCal").value};
+  const {err}=await supabase.from("training_records").insert([{
+    member_id:mid,
+    lesson_date:document.getElementById("trDate").value,
+    sleep_quality:document.getElementById("trSleep").value,
+    diet_info:document.getElementById("trDiet").value,
+    muscle_pain:document.getElementById("trPain").value,
+    warm_up:document.getElementById("trWarm").value,
+    stretch_part:document.getElementById("trStretch").value,
+    target_muscle:document.getElementById("trTarget").value,
+    training_sets:sets,
+    workout_feeling:document.getElementById("trFeeling").value,
+    intensity:document.getElementById("trIntensity").value,
+    aerobic:aer,
+    evaluation:document.getElementById("trEval").value,
+    next_goal:document.getElementById("trNextGoal").value,
+    member_sign:getSignData("trMemSign"),
+    coach_sign:getSignData("trCoachSign")
+  }])
+  if(err) return alert(err.message);
+  // 课时+1
+  const m = await supabase.from("members").select("course_count").eq("id",mid).single();
+  const newc = (m.data.course_count||0)+1;
+  await supabase.from("members").update({course_count:newc}).eq("id",mid);
+  alert("训练记录保存！课时+1");
+  loadTrainList(mid);
+  renderMemberList();
+}
+async function loadTrainList(mid){
+  const {data}=await supabase.from("training_records").select("*").eq("member_id",mid).order("created_at",{asc:false});
+  const el = document.getElementById("trainList");
+  el.innerHTML = "<h4>历史训练记录</h4>";
+  data.forEach(r=>{
+    const d = document.createElement("div");
+    d.className = "p-2 border rounded mt-1 text-sm";
+    d.innerText = `课时间：${r.lesson_date||"无时间"}｜感受：${r.workout_feeling||""}`;
+    el.appendChild(d);
+  })
+}
+
+// 课后笔记
+async function saveNote(){
+  const mid = document.getElementById("currentMemberId").value;
+  const {err}=await supabase.from("lesson_notes").insert([{
+    member_id:mid,
+    lesson_time:document.getElementById("noteTime").value,
+    feedback:document.getElementById("noteFeed").value,
+    pain_info:document.getElementById("notePain").value,
+    review:document.getElementById("noteReview").value
+  }])
+  if(err) alert(err.message); else alert("课后笔记保存成功！");
+  loadNoteList(mid);
+}
+async function loadNoteList(mid){
+  const {data}=await supabase.from("lesson_notes").select("*").eq("member_id",mid).order("created_at",{asc:false});
+  const el = document.getElementById("noteList");
+  el.innerHTML = "<h4>历史课后笔记</h4>";
+  data.forEach(n=>{
+    const d = document.createElement("div");
+    d.className = "p-2 border rounded mt-1 text-sm";
+    d.innerText = `${n.lesson_time||""}｜反馈：${n.feedback||""}`;
+    el.appendChild(d);
+  })
+}
+</script>
+</body>
+</html>
